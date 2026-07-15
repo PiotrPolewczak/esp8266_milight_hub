@@ -522,7 +522,7 @@ const Settings = z
       .default(3),
     hostname: z
       .string()
-      .regex(/[a-zA-Z0-9-]+/)
+      .regex(/^[a-zA-Z0-9-]*$/)
       .describe("Hostname that will be advertized on a DHCP request")
       .default("milight-hub"),
     rf24_power_level: z

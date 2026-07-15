@@ -1323,7 +1323,7 @@ components:
         hostname:
           type: string
           description: Hostname that will be advertized on a DHCP request
-          pattern: "[a-zA-Z0-9-]+"
+          pattern: "^[a-zA-Z0-9-]*$"
           default: milight-hub
         rf24_power_level:
           type: string
