@@ -128,7 +128,7 @@ React + TypeScript + Tailwind + shadcn/ui, built with esbuild. The build outputs
 
 Both outputs are generated but checked in; don't edit them by hand.
 
-**CDN loading**: in production builds, `web2/src/pageload.js` first tries to load the JS/CSS from jsDelivr (the `web2` branch of upstream `sidoh/esp8266_milight_hub`, at the version in `web2/package.json`), then falls back to the hub's embedded copy. As of December 2026 that branch no longer exists and the CDN returns 404, so the embedded copy is what loads. If `cdnBase` is pointed at a working ref such as `master`, upstream's bundle would silently replace local UI changes under the same version number.
+**UI loading**: `web2/src/pageload.js` loads the JS/CSS bundles from the hub itself. Upstream tried the jsDelivr CDN first, but the branch it pointed at no longer exists.
 
 The API client in `web2/api/api-zod.ts` is generated from `docs/openapi.yaml` using `openapi-zod-client`.
 
