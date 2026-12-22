@@ -17,19 +17,16 @@
   }
 </style>
 <script>(function () {
-  const cdnBase = "https://cdn.jsdelivr.net/gh/sidoh/esp8266_milight_hub@web2/web2/dist/versions/1.0.6/";
   const files = [
     {
       type: "stylesheet",
-      cdnPath: cdnBase + "bundle.css",
       localPath: "dist/bundle.47e6671f.css",
       size: parseInt("8631", 10),
     },
     {
       type: "script",
-      cdnPath: cdnBase + "bundle.js",
-      localPath: "dist/bundle.67c44e76.js",
-      size: parseInt("225322", 10),
+      localPath: "dist/bundle.8915a8f4.js",
+      size: parseInt("225325", 10),
     },
   ];
 
@@ -70,9 +67,7 @@
     if (isDevelopment) {
       return tryLoadUrl(file.localPath, file.size, 0, 0);
     } else {
-      return tryLoadUrl(file.cdnPath, file.size, 0, 0).catch(() =>
-        tryLoadUrl(file.localPath, file.size, 0, 5)
-      );
+      return tryLoadUrl(file.localPath, file.size, 0, 5);
     }
   }
 
@@ -109,7 +104,7 @@
           loadNextFile();
         })
         .catch((error) => {
-          console.error(`Failed to load file: ${file.cdnPath}`, error);
+          console.error(`Failed to load file: ${file.localPath}`, error);
           currentFileIndex++;
           loadNextFile();
         });
