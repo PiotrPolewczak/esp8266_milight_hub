@@ -11,6 +11,7 @@
 #include <MiLightRadioConfig.h>
 #include <MiLightRadio.h>
 #include <RF24Channel.h>
+#include <ArduinoJson.h>
 #include <vector>
 
 #ifndef _NRF24_MILIGHT_RADIO_H_
@@ -33,6 +34,9 @@ class NRF24MiLightRadio : public MiLightRadio {
     int resend();
     int configure();
     const MiLightRadioConfig& config();
+    virtual bool getPacketStats(RadioPacketStats& stats) override;
+    virtual void forceReconfigure() override;
+    void fillDiagnostics(JsonObject& obj) const;
 
   private:
     const std::vector<RF24Channel>& channels;
@@ -46,6 +50,8 @@ class NRF24MiLightRadio : public MiLightRadio {
     uint8_t _out_packet[10];
     bool _waiting;
     int _dupes_received;
+    uint32_t _packets_sent;
+    uint16_t _packets_received;
 };
 
 

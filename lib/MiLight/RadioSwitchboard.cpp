@@ -4,7 +4,7 @@ RadioSwitchboard::RadioSwitchboard(
   std::shared_ptr<MiLightRadioFactory> radioFactory,
   GroupStateStore* stateStore,
   Settings& settings
-) {
+) : radioFactory(radioFactory) {
   for (size_t i = 0; i < MiLightRadioConfig::NUM_CONFIGS; i++) {
     std::shared_ptr<MiLightRadio> radio = radioFactory->create(MiLightRadioConfig::ALL_CONFIGS[i]);
     radio->begin();
@@ -71,4 +71,40 @@ bool RadioSwitchboard::available() {
   }
 
   return currentRadio->available();
+}
+
+bool RadioSwitchboard::scanChannels(uint8_t* hits, uint8_t count, uint8_t passes) {
+  if (! radioFactory->scanChannels(hits, count, passes)) {
+    return false;
+  }
+
+  for (auto& radio : radios) {
+    radio->forceReconfigure();
+  }
+  // Restore active listening on current radio
+  if (currentRadio) {
+    currentRadio->configure();
+  }
+
+  return true;
+}
+
+void RadioSwitchboard::fillDiagnostics(JsonObject& obj) {
+  radioFactory->fillDiagnostics(obj);
+
+  uint32_t totalSent = 0;
+  uint16_t totalReceived = 0, totalDupes = 0, totalCrcErrors = 0;
+  RadioPacketStats stats;
+  for (auto& radio : radios) {
+    if (radio->getPacketStats(stats)) {
+      totalSent      += stats.packets_sent;
+      totalReceived  += stats.packets_received;
+      totalDupes     += stats.dupes_received;
+      totalCrcErrors += stats.crc_errors;
+    }
+  }
+  obj[F("packets_sent")]     = totalSent;
+  obj[F("packets_received")] = totalReceived;
+  obj[F("dupes_received")]   = totalDupes;
+  obj[F("crc_errors")]       = totalCrcErrors;
 }

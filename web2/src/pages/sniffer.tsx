@@ -5,8 +5,17 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { schemas } from "@/api";
 import { z } from "zod";
-import { Copy } from "lucide-react";
+import { Copy, LayoutDashboard } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import NewLightForm from "@/components/light/new-light-form";
+import { api } from "@/lib/api";
+import { useLightState } from "@/lib/light-state";
 
 type PacketMessage = z.infer<typeof schemas.PacketMessage>;
 
@@ -18,7 +27,32 @@ const packetToHexString = (packet: number[]): string => {
 export function PacketMessageDisplay() {
   const { allMessages } = useWebSocketContext();
   const [selectedMessage, setSelectedMessage] = useState<PacketMessage | null>(null);
+  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
   const toast = useToast();
+  const { dispatch } = useLightState();
+
+  const handleAddToDashboard = async (data: z.infer<typeof schemas.Alias>) => {
+    try {
+      const response = await api.postAliases(data);
+      dispatch({ type: "ADD_LIGHT", device: { ...data, id: response.id! } });
+      setIsAddDialogOpen(false);
+      toast.toast({ title: "Light added to dashboard" });
+    } catch {
+      toast.toast({
+        title: "Error adding light",
+        description: "Please try again",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const prefillFromMessage = selectedMessage
+    ? {
+        device_id: `0x${selectedMessage.d.di.toString(16).toUpperCase()}`,
+        device_type: selectedMessage.d.rt as z.infer<typeof schemas.RemoteType>,
+        group_id: selectedMessage.d.gi,
+      }
+    : undefined;
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text).then(() => {
@@ -92,33 +126,55 @@ export function PacketMessageDisplay() {
             ))}
           </div>
         )}
+        <div className="pt-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            className="flex items-center gap-2"
+            onClick={() => setIsAddDialogOpen(true)}
+          >
+            <LayoutDashboard className="h-4 w-4" />
+            Add to Dashboard
+          </Button>
+        </div>
       </div>
     );
   };
 
   return (
-    <div className="grid grid-cols-2 h-[calc(100vh-2rem)] border rounded-lg overflow-hidden">
-      <div className="h-full overflow-y-auto border-r">
-        <CardHeader className="border-b">
-          <CardTitle>Event List</CardTitle>
-        </CardHeader>
-        <CardContent className="mt-5">
-          {renderEventList()}
-        </CardContent>
+    <>
+      <div className="grid grid-cols-2 h-[calc(100vh-2rem)] border rounded-lg overflow-hidden">
+        <div className="h-full overflow-y-auto border-r">
+          <CardHeader className="border-b">
+            <CardTitle>Event List</CardTitle>
+          </CardHeader>
+          <CardContent className="mt-5">
+            {renderEventList()}
+          </CardContent>
+        </div>
+        <div className="h-full overflow-y-auto">
+          <CardHeader className="border-b">
+            <CardTitle>Event Details</CardTitle>
+          </CardHeader>
+          <CardContent className="mt-5">
+            {selectedMessage ? (
+              renderDetailedMessage(selectedMessage)
+            ) : (
+              <p className="text-muted-foreground">Select an event to view details</p>
+            )}
+          </CardContent>
+        </div>
       </div>
-      <div className="h-full overflow-y-auto">
-        <CardHeader className="border-b">
-          <CardTitle>Event Details</CardTitle>
-        </CardHeader>
-        <CardContent className="mt-5">
-          {selectedMessage ? (
-            renderDetailedMessage(selectedMessage)
-          ) : (
-            <p className="text-muted-foreground">Select an event to view details</p>
-          )}
-        </CardContent>
-      </div>
-    </div>
+
+      <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
+        <DialogContent className="w-1/2 min-w-96 max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="mb-4">Add new light</DialogTitle>
+          </DialogHeader>
+          <NewLightForm onSubmit={handleAddToDashboard} prefill={prefillFromMessage} />
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

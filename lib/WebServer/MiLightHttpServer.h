@@ -78,6 +78,7 @@ protected:
   void handleGetRadioConfigs(RequestContext& request);
 
   void handleAbout(RequestContext& request);
+  void handleRadioScan(RequestContext& request);
   void handleSystemPost(RequestContext& request);
   void handleFirmwareUpload();
   void handleFirmwarePost();

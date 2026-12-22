@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -36,6 +36,11 @@ const schema = z.object({
 
 interface NewLightFormProps {
   onSubmit: (data: z.infer<typeof schemas.Alias>) => void;
+  prefill?: {
+    device_id?: string;
+    device_type?: z.infer<typeof schemas.RemoteType>;
+    group_id?: number;
+  };
 }
 
 const getGroupCountForRemoteType = (
@@ -52,13 +57,24 @@ const getGroupCountForRemoteType = (
   }
 };
 
-export function NewLightForm({ onSubmit }: NewLightFormProps) {
+export function NewLightForm({ onSubmit, prefill }: NewLightFormProps) {
   const form = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: {
-      group_id: 0, // Set default group_id to 0
+      group_id: prefill?.group_id ?? 0,
+      device_id: prefill?.device_id ?? "",
+      device_type: prefill?.device_type,
     },
   });
+
+  useEffect(() => {
+    form.reset({
+      name: "",
+      group_id: prefill?.group_id ?? 0,
+      device_id: prefill?.device_id ?? "",
+      device_type: prefill?.device_type,
+    });
+  }, [prefill?.device_id, prefill?.device_type, prefill?.group_id]);
 
   const handleSubmit = (data: z.infer<typeof schema>) => {
     const parsedDeviceId = data.device_id.startsWith("0x")
@@ -100,7 +116,7 @@ export function NewLightForm({ onSubmit }: NewLightFormProps) {
           render={({ field }) => (
             <FormItem>
               <FormLabel>Remote Type</FormLabel>
-              <Select onValueChange={field.onChange} defaultValue={field.value}>
+              <Select onValueChange={field.onChange} value={field.value}>
                 <FormControl>
                   <SelectTrigger>
                     <SelectValue placeholder="Select a remote type" />

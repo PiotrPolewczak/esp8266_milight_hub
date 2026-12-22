@@ -7,6 +7,7 @@
 #include <RF24PowerLevel.h>
 #include <RF24Channel.h>
 #include <Settings.h>
+#include <ArduinoJson.h>
 #include <vector>
 #include <memory>
 
@@ -18,6 +19,11 @@ public:
 
   virtual ~MiLightRadioFactory() { };
   virtual std::shared_ptr<MiLightRadio> create(const MiLightRadioConfig& config) = 0;
+  virtual void fillDiagnostics(JsonObject& obj) { }
+
+  // Samples each 1 MHz channel `passes` times and stores the number of samples in which a carrier
+  // was detected.  Returns false if the radio doesn't support this or isn't responding.
+  virtual bool scanChannels(uint8_t* hits, uint8_t count, uint8_t passes) { return false; }
 
   static std::shared_ptr<MiLightRadioFactory> fromSettings(const Settings& settings);
 
@@ -35,6 +41,8 @@ public:
   );
 
   virtual std::shared_ptr<MiLightRadio> create(const MiLightRadioConfig& config);
+  virtual void fillDiagnostics(JsonObject& obj);
+  virtual bool scanChannels(uint8_t* hits, uint8_t count, uint8_t passes);
 
 protected:
 

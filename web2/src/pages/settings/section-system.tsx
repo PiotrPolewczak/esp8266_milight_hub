@@ -6,10 +6,11 @@ import { api, schemas } from "@/api";
 import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, RefreshCw, Wifi, Radio, ScanLine } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSettings } from "@/lib/settings";
+import { z } from "zod";
 
 type SystemInfo = Awaited<ReturnType<typeof api.getAbout>>;
 
@@ -409,13 +410,264 @@ const SystemInfoSection: React.FC<{
   );
 };
 
+function rssiLabel(rssi: number): { label: string; color: string } {
+  if (rssi >= -50) return { label: "Excellent", color: "text-green-600" };
+  if (rssi >= -65) return { label: "Good", color: "text-green-500" };
+  if (rssi >= -75) return { label: "Fair", color: "text-yellow-500" };
+  return { label: "Poor", color: "text-red-500" };
+}
+
+// Channels from lib/Radio/MiLightRadioConfig.cpp.  PL1167_nRF24 tunes to 2 + channel, so the
+// frequency is 2402 + channel MHz.  Each packet is sent on a LOW, a MID and a HIGH channel.
+const MILIGHT_BANDS = {
+  LOW: [9, 4, 8, 3, 6],
+  MID: [40, 39, 39, 38, 41],
+  HIGH: [71, 74, 70, 73, 76],
+};
+type MilightBand = keyof typeof MILIGHT_BANDS;
+const BAND_NAMES = Object.keys(MILIGHT_BANDS) as MilightBand[];
+
+const milightFrequencies = (band: MilightBand): number[] =>
+  MILIGHT_BANDS[band].map((ch) => 2402 + ch);
+const MILIGHT_FREQ_MHZ = BAND_NAMES.flatMap(milightFrequencies);
+
+// Milight bands which fall into the 20 MHz (+/- 11 MHz with skirts) used by a WiFi channel
+function bandsUsedByWifi(wifiCh: number): MilightBand[] {
+  const center = wifiCh === 14 ? 2484 : 2407 + 5 * wifiCh;
+  return BAND_NAMES.filter((band) =>
+    milightFrequencies(band).some((f) => Math.abs(f - center) <= 11)
+  );
+}
+
+function formatUptime(seconds: number): string {
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (d > 0) return `${d}d ${h}h ${m}m`;
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+const SpectrumBar: React.FC<{ value: number; passes: number; channel: number }> = ({
+  value,
+  passes,
+  channel,
+}) => {
+  const isMilight = MILIGHT_FREQ_MHZ.includes(2400 + channel);
+  return (
+    <div
+      className={`w-1.5 rounded-sm transition-colors ${
+        value
+          ? isMilight ? "bg-red-500" : "bg-orange-400"
+          : isMilight ? "bg-green-500" : "bg-muted"
+      }`}
+      style={{ height: value ? `${8 + Math.round((value / passes) * 16)}px` : "4px" }}
+      title={`Ch ${channel} (${2400 + channel} MHz)${isMilight ? " ← Milight" : ""}${value ? ` — busy in ${value}/${passes} samples` : ""}`}
+    />
+  );
+};
+
+const DiagnosticsSection: React.FC<{
+  systemInfo: SystemInfo | null;
+  isLoading: boolean;
+  onRefresh: () => void;
+}> = ({ systemInfo, isLoading, onRefresh }) => {
+  const radio = systemInfo?.radio;
+  const wifi = systemInfo?.wifi;
+  const { settings } = useSettings();
+  const [scanData, setScanData] = useState<z.infer<typeof schemas.RadioScan> | null>(null);
+  const [isScanning, setIsScanning] = useState(false);
+  const { toast } = useToast();
+
+  if (isLoading) {
+    return (
+      <div className="space-y-2">
+        <Skeleton className="h-4 w-[250px]" />
+        <Skeleton className="h-4 w-[200px]" />
+        <Skeleton className="h-4 w-[180px]" />
+      </div>
+    );
+  }
+
+  const rssi = wifi?.rssi;
+  const rssiInfo = rssi != null ? rssiLabel(rssi) : null;
+  const wifiCh = wifi?.channel;
+
+  // Every WiFi channel people normally use overlaps one of the Milight bands.  That's harmless for
+  // sending, because packets go out on several bands, but the hub only listens on one of them.
+  const isLT8900 = settings?.radio_interface_type === "LT8900";
+  const listenBand = settings?.rf24_listen_channel;
+  const wifiBands = wifiCh ? bandsUsedByWifi(wifiCh) : [];
+  const listenOverlap = !isLT8900 && listenBand != null && wifiBands.includes(listenBand);
+  const freeBands = BAND_NAMES.filter((band) => !wifiBands.includes(band));
+
+  // Remotes repeat each packet many times, so valid repeats have to count as received
+  const totalRx =
+    (radio?.packets_received ?? 0) + (radio?.dupes_received ?? 0) + (radio?.crc_errors ?? 0);
+  const crcPct = totalRx > 0 ? Math.round(((radio?.crc_errors ?? 0) / totalRx) * 100) : null;
+
+  const handleScan = async () => {
+    setIsScanning(true);
+    try {
+      const data = await api.getRadio_scan();
+      setScanData(data);
+    } catch {
+      toast({ title: "Scan failed", description: "The hub did not respond, or its nRF24 radio is not connected", variant: "destructive" });
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <Button variant="outline" size="sm" onClick={onRefresh} className="flex items-center gap-1">
+        <RefreshCw className="h-3 w-3" /> Refresh
+      </Button>
+
+      {/* NRF24 hardware status */}
+      <div className="space-y-1">
+        <h3 className="font-medium flex items-center gap-2">
+          <Radio className="h-4 w-4" /> NRF24 Radio
+        </h3>
+        {radio?.chip_connected === false && (
+          <Alert variant="destructive" className="my-2">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertTitle>NRF24 not detected!</AlertTitle>
+            <AlertDescription>
+              The radio chip is not responding over SPI. Check wiring (CE, CSN, SCK, MOSI, MISO, VCC, GND) and the CE/CSN pin settings under Hardware.
+            </AlertDescription>
+          </Alert>
+        )}
+        {radio?.chip_connected === true && (
+          <div className="flex items-center gap-2 text-green-600 text-sm">
+            <CheckCircle2 className="h-4 w-4" /> Chip connected
+          </div>
+        )}
+        <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm mt-1">
+          <span className="text-muted-foreground">TX Power</span>
+          <span>{radio?.pa_level ?? "—"}</span>
+          <span className="text-muted-foreground">Packets sent</span>
+          <span>{radio?.packets_sent ?? "—"}</span>
+          <span className="text-muted-foreground">Packets received</span>
+          <span>{radio?.packets_received ?? "—"}</span>
+          <span className="text-muted-foreground">Duplicates received</span>
+          <span>{radio?.dupes_received ?? "—"}</span>
+          <span className="text-muted-foreground">CRC errors</span>
+          <span className={radio?.crc_errors ? "text-yellow-500 font-medium" : ""}>
+            {radio?.crc_errors ?? "—"}
+            {crcPct != null && radio?.crc_errors != null && radio.crc_errors > 0 && (
+              <span className="ml-1 text-xs">({crcPct}%)</span>
+            )}
+          </span>
+          {systemInfo?.uptime_s != null && (
+            <>
+              <span className="text-muted-foreground">Uptime</span>
+              <span>{formatUptime(systemInfo.uptime_s)}</span>
+            </>
+          )}
+        </div>
+        {radio?.chip_connected && radio?.pa_level !== "MAX" && (
+          <p className="text-xs text-muted-foreground mt-1">
+            Tip: If devices are unreliable, try setting RF24 Power Level to MAX in Settings → Radio.
+          </p>
+        )}
+        {crcPct != null && crcPct >= 30 && (
+          <Alert className="mt-2 border-yellow-500 text-yellow-700">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertTitle>High CRC error rate ({crcPct}%)</AlertTitle>
+            <AlertDescription>
+              RF interference is likely. Use the spectrum scan below to identify the source.
+            </AlertDescription>
+          </Alert>
+        )}
+      </div>
+
+      {/* WiFi signal */}
+      <div className="space-y-1">
+        <h3 className="font-medium flex items-center gap-2">
+          <Wifi className="h-4 w-4" /> WiFi Signal
+        </h3>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+          <span className="text-muted-foreground">RSSI</span>
+          <span className={rssiInfo?.color ?? ""}>
+            {rssi != null ? `${rssi} dBm` : "—"}
+            {rssiInfo && ` (${rssiInfo.label})`}
+          </span>
+          <span className="text-muted-foreground">Channel</span>
+          <span>{wifiCh ?? "—"}</span>
+          <span className="text-muted-foreground">Router</span>
+          <span className="font-mono text-xs">{wifi?.bssid ?? "—"}</span>
+        </div>
+        {rssi != null && rssi < -75 && (
+          <p className="text-xs text-yellow-600 mt-1">
+            Weak WiFi signal may cause web UI slowness. Consider moving the hub closer to the router.
+          </p>
+        )}
+        {listenOverlap && (
+          <Alert className="mt-2 border-yellow-500 text-yellow-700">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertTitle>WiFi/Milight channel overlap (WiFi ch {wifiCh})</AlertTitle>
+            <AlertDescription>
+              Your WiFi uses the same frequencies as the {listenBand} channel the hub listens on, so it may miss
+              packets from remotes. Try setting the listen channel to {freeBands.join(" or ")} in Settings → Radio.
+            </AlertDescription>
+          </Alert>
+        )}
+      </div>
+
+      {/* RF Spectrum scan */}
+      <div className="space-y-2">
+        <h3 className="font-medium flex items-center gap-2">
+          <ScanLine className="h-4 w-4" /> RF Spectrum (2.4 GHz)
+        </h3>
+        <p className="text-xs text-muted-foreground">
+          {isLT8900
+            ? "Not supported by the LT8900 radio."
+            : "Samples 2400–2499 MHz repeatedly for about a second. Taller bars were busy more often. Weak or occasional signals can still be missed."}
+        </p>
+        <Button variant="outline" size="sm" onClick={handleScan} disabled={isScanning || isLT8900} className="flex items-center gap-1">
+          <ScanLine className="h-3 w-3" />
+          {isScanning ? "Scanning…" : "Scan RF Spectrum"}
+        </Button>
+        {scanData && (
+          <div className="mt-2">
+            <div className="flex items-end gap-px overflow-x-auto pb-1" style={{ height: "28px" }}>
+              {scanData.hits.map((val, ch) => (
+                <SpectrumBar key={ch} value={val} passes={scanData.passes} channel={ch} />
+              ))}
+            </div>
+            <div className="flex justify-between text-xs text-muted-foreground mt-1">
+              <span>2400 MHz</span>
+              <span>2450 MHz</span>
+              <span>2499 MHz</span>
+            </div>
+            <div className="flex gap-4 text-xs mt-1">
+              <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-green-500"/> Milight ch — nothing detected</span>
+              <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-red-500"/> Milight ch — interference</span>
+              <span className="flex items-center gap-1"><span className="inline-block w-2 h-2 rounded-sm bg-orange-400"/> Other interference</span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              Channels with activity: {scanData.hits.filter((v) => v > 0).length} / {scanData.hits.length}
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
 export const SystemSettings: React.FC<NavChildProps<"system">> = () => {
-  const { about, isLoadingAbout } = useSettings();
+  const { about, isLoadingAbout, reloadAbout } = useSettings();
 
   return (
     <FieldSections>
       <FieldSection title="🖥️ System Information" fields={[]}>
         <SystemInfoSection systemInfo={about} isLoading={isLoadingAbout} />
+      </FieldSection>
+      <FieldSection title="📡 Radio & WiFi Diagnostics" fields={[]}>
+        <DiagnosticsSection systemInfo={about} isLoading={isLoadingAbout} onRefresh={reloadAbout} />
       </FieldSection>
       <FieldSection title="🔧 Firmware" fields={[]}>
         <FirmwareSection

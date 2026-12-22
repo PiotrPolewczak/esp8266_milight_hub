@@ -221,6 +221,7 @@ const About = z
     ip_address: z.string(),
     reset_reason: z.string().describe("Reason the system was last rebooted"),
     variant: z.string().describe("Firmware variant (e.g., d1_mini, nodemcuv2)"),
+    uptime_s: z.number().int().describe("Seconds since last boot"),
     free_heap: z
       .number()
       .int()
@@ -251,8 +252,58 @@ const About = z
       })
       .partial()
       .passthrough(),
+    wifi: z
+      .object({
+        rssi: z.number().int().describe("WiFi signal strength in dBm"),
+        channel: z.number().int().describe("WiFi channel"),
+        bssid: z.string().describe("Router MAC address"),
+      })
+      .partial()
+      .passthrough(),
+    radio: z
+      .object({
+        chip_connected: z
+          .boolean()
+          .describe("Whether the nRF24 chip responds over SPI"),
+        pa_level: z
+          .string()
+          .describe("Current TX power level (MIN, LOW, HIGH or MAX)"),
+        packets_sent: z
+          .number()
+          .int()
+          .describe("Number of RF packets sent, including repeats"),
+        packets_received: z
+          .number()
+          .int()
+          .describe("Number of distinct RF packets received"),
+        dupes_received: z
+          .number()
+          .int()
+          .describe("Number of valid repeats of already received packets"),
+        crc_errors: z
+          .number()
+          .int()
+          .describe("Number of received packets that failed the CRC check"),
+      })
+      .partial()
+      .passthrough()
+      .describe(`Radio diagnostics.  Counters are reset on boot and whenever settings are saved.  chip_connected and pa_level are only present for nRF24 radios.
+`),
   })
   .partial()
+  .passthrough();
+const RadioScan = z
+  .object({
+    passes: z
+      .number()
+      .int()
+      .describe("Number of times each channel was sampled"),
+    hits: z
+      .array(z.number().int())
+      .describe(
+        "Number of samples in which a carrier was detected.  Index N corresponds to 2400+N MHz."
+      ),
+  })
   .passthrough();
 const BooleanResponseWithMessage = z
   .object({ success: z.boolean(), message: z.string() })
@@ -619,6 +670,7 @@ export const schemas = {
   GroupState,
   UpdateBatch,
   About,
+  RadioScan,
   BooleanResponseWithMessage,
   postSystem_Body,
   LedMode,
@@ -1068,6 +1120,22 @@ if &#x60;fmt&#x60; is set to &#x60;normalized&#x60;, the response will be in nor
       },
     ],
     response: BooleanResponse,
+  },
+  {
+    method: "get",
+    path: "/radio_scan",
+    alias: "getRadio_scan",
+    description: `Samples each 1 MHz channel several times and reports how often a carrier was detected.  Only supported with nRF24 radios.  Blocks the hub for about a second, during which no packets are sent or received.
+`,
+    requestFormat: "json",
+    response: RadioScan,
+    errors: [
+      {
+        status: 503,
+        description: `radio does not support scanning, or is not responding`,
+        schema: BooleanResponse,
+      },
+    ],
   },
   {
     method: "post",

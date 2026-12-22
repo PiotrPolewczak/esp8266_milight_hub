@@ -214,6 +214,27 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/About'
+  /radio_scan:
+    get:
+      tags:
+      - System
+      summary: Scan the 2.4 GHz band for interference
+      description: >
+        Samples each 1 MHz channel several times and reports how often a carrier was detected.  Only supported with
+        nRF24 radios.  Blocks the hub for about a second, during which no packets are sent or received.
+      responses:
+        200:
+          description: success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RadioScan'
+        503:
+          description: radio does not support scanning, or is not responding
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BooleanResponse'
   /backup:
     post:
         tags:
@@ -1425,6 +1446,9 @@ components:
         variant:
           type: string
           description: Firmware variant (e.g., d1_mini, nodemcuv2)
+        uptime_s:
+          type: integer
+          description: Seconds since last boot
         free_heap:
           type: integer
           format: int64
@@ -1450,6 +1474,56 @@ components:
               type: boolean
             status:
               type: string
+        wifi:
+          type: object
+          properties:
+            rssi:
+              type: integer
+              description: WiFi signal strength in dBm
+            channel:
+              type: integer
+              description: WiFi channel
+            bssid:
+              type: string
+              description: Router MAC address
+        radio:
+          type: object
+          description: >
+            Radio diagnostics.  Counters are reset on boot and whenever settings are saved.  chip_connected and pa_level
+            are only present for nRF24 radios.
+          properties:
+            chip_connected:
+              type: boolean
+              description: Whether the nRF24 chip responds over SPI
+            pa_level:
+              type: string
+              description: Current TX power level (MIN, LOW, HIGH or MAX)
+            packets_sent:
+              type: integer
+              description: Number of RF packets sent, including repeats
+            packets_received:
+              type: integer
+              description: Number of distinct RF packets received
+            dupes_received:
+              type: integer
+              description: Number of valid repeats of already received packets
+            crc_errors:
+              type: integer
+              description: Number of received packets that failed the CRC check
+    RadioScan:
+      type: object
+      required:
+      - passes
+      - hits
+      properties:
+        passes:
+          type: integer
+          description: Number of times each channel was sampled
+        hits:
+          type: array
+          description: Number of samples in which a carrier was detected.  Index N corresponds to 2400+N MHz.
+          items:
+            type: integer
     ReadPacket:
       type: object
       properties:

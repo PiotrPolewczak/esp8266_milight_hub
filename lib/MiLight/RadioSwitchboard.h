@@ -4,6 +4,7 @@
 #include <MiLightRemoteConfig.h>
 #include <MiLightRadioConfig.h>
 #include <MiLightRadioFactory.h>
+#include <ArduinoJson.h>
 
 class RadioSwitchboard {
 public:
@@ -20,8 +21,12 @@ public:
   bool available();
   void write(uint8_t* packet, size_t length);
   size_t read(uint8_t* packet);
+  void fillDiagnostics(JsonObject& obj);
+  bool scanChannels(uint8_t* hits, uint8_t count, uint8_t passes);
 
 private:
+  std::shared_ptr<MiLightRadioFactory> radioFactory;
   std::vector<std::shared_ptr<MiLightRadio>> radios;
   std::shared_ptr<MiLightRadio> currentRadio;
+
 };

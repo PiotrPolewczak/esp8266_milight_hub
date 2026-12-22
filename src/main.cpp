@@ -350,6 +350,18 @@ void aboutHandler(JsonDocument& json) {
     mqtt[FPSTR("connected")] = mqttClient->isConnected();
     mqtt[FPSTR("status")] = mqttClient->getConnectionStatusString();
   }
+
+  // WiFi signal diagnostics
+  JsonObject wifi = json.createNestedObject(FPSTR("wifi"));
+  wifi[FPSTR("rssi")]    = WiFi.RSSI();
+  wifi[FPSTR("channel")] = WiFi.channel();
+  wifi[FPSTR("bssid")]   = WiFi.BSSIDstr();
+
+  // Radio hardware diagnostics
+  if (radios != nullptr) {
+    JsonObject radio = json.createNestedObject(FPSTR("radio"));
+    radios->fillDiagnostics(radio);
+  }
 }
 
 // Called when a group is deleted via the REST API.  Will publish an empty message to

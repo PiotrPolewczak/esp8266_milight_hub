@@ -11,6 +11,13 @@
 #ifndef _MILIGHT_RADIO_H_
 #define _MILIGHT_RADIO_H_
 
+struct RadioPacketStats {
+  uint32_t packets_sent;
+  uint16_t packets_received;
+  uint16_t dupes_received;
+  uint16_t crc_errors;
+};
+
 class MiLightRadio {
   public:
 
@@ -21,6 +28,8 @@ class MiLightRadio {
     virtual int resend() = 0;
     virtual int configure() = 0;
     virtual const MiLightRadioConfig& config() = 0;
+    virtual bool getPacketStats(RadioPacketStats& stats) { return false; }
+    virtual void forceReconfigure() { }
 
 };
 

@@ -45,6 +45,7 @@ void AboutHelper::generateAboutObject(JsonDocument &obj, bool abbreviated) {
 
   if (!abbreviated) {
     obj[FPSTR("variant")] = QUOTE(FIRMWARE_VARIANT);
+    obj[FPSTR("uptime_s")] = millis() / 1000UL;
     obj[FPSTR("free_heap")] = ESP.getFreeHeap();
 #ifdef ESP8266
     obj[FPSTR("arduino_version")] = ESP.getCoreVersion();

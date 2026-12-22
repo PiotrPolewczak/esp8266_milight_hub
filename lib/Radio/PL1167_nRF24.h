@@ -50,6 +50,11 @@ class PL1167_nRF24 {
     int recalc_parameters();
     int internal_receive();
 
+    uint16_t _crcErrors = 0;
+
+public:
+    uint16_t getCrcErrors() const { return _crcErrors; }
+    void resetChannel() { _channel = 0xFF; }
 };
 
 

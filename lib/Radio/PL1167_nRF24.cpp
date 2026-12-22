@@ -226,6 +226,7 @@ int PL1167_nRF24::internal_receive() {
 #ifdef DEBUG_PRINTF
     Serial.printf_P(PSTR("Failed CRC: expected %04X, got %04X\n"), crc, recvCrc);
 #endif
+    _crcErrors++;
     return 0;
   }
   outp -= 2;

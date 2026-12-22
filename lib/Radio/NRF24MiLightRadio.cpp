@@ -15,7 +15,10 @@ NRF24MiLightRadio::NRF24MiLightRadio(
     listenChannelIx(static_cast<size_t>(listenChannel)),
     _pl1167(PL1167_nRF24(rf24)),
     _config(config),
-    _waiting(false)
+    _waiting(false),
+    _dupes_received(0),
+    _packets_sent(0),
+    _packets_received(0)
 { }
 
 int NRF24MiLightRadio::begin() {
@@ -80,6 +83,7 @@ bool NRF24MiLightRadio::available() {
     } else {
       _prev_packet_id = packet_id;
       _waiting = true;
+      _packets_received++;
     }
   }
 
@@ -131,7 +135,28 @@ int NRF24MiLightRadio::resend() {
     _pl1167.transmit(channel);
   }
 
+  _packets_sent++;
   return 0;
+}
+
+bool NRF24MiLightRadio::getPacketStats(RadioPacketStats& stats) {
+  stats.packets_sent     = _packets_sent;
+  stats.packets_received = _packets_received;
+  stats.dupes_received   = _dupes_received;
+  stats.crc_errors       = _pl1167.getCrcErrors();
+  return true;
+}
+
+void NRF24MiLightRadio::forceReconfigure() {
+  _pl1167.open();
+  configure();
+}
+
+void NRF24MiLightRadio::fillDiagnostics(JsonObject& obj) const {
+  obj[F("packets_sent")] = _packets_sent;
+  obj[F("packets_received")] = _packets_received;
+  obj[F("dupes_received")] = _dupes_received;
+  obj[F("crc_errors")] = _pl1167.getCrcErrors();
 }
 
 const MiLightRadioConfig& NRF24MiLightRadio::config() {

@@ -103,6 +103,10 @@ void MiLightHttpServer::begin() {
     .on(HTTP_GET, std::bind(&MiLightHttpServer::handleAbout, this, _1));
 
   server
+    .buildHandler("/radio_scan")
+    .on(HTTP_GET, std::bind(&MiLightHttpServer::handleRadioScan, this, _1));
+
+  server
     .buildHandler("/system")
     .on(HTTP_POST, std::bind(&MiLightHttpServer::handleSystemPost, this, _1));
 
@@ -227,6 +231,25 @@ void MiLightHttpServer::handleAbout(RequestContext& request) {
   JsonObject queueStats = request.response.json.createNestedObject("queue_stats");
   queueStats[F("length")] = packetSender->queueLength();
   queueStats[F("dropped_packets")] = packetSender->droppedPackets();
+}
+
+void MiLightHttpServer::handleRadioScan(RequestContext& request) {
+  static const uint8_t NUM_CHANNELS = 100;
+  static const uint8_t NUM_PASSES = 20;
+  uint8_t hits[NUM_CHANNELS];
+
+  if (radios == nullptr || ! radios->scanChannels(hits, NUM_CHANNELS, NUM_PASSES)) {
+    request.response.setCode(503);
+    request.response.json[F("success")] = false;
+    request.response.json[F("error")] = F("Spectrum scan requires a connected nRF24 radio");
+    return;
+  }
+
+  request.response.json[F("passes")] = NUM_PASSES;
+  JsonArray arr = request.response.json.createNestedArray(F("hits"));
+  for (uint8_t i = 0; i < NUM_CHANNELS; i++) {
+    arr.add(hits[i]);
+  }
 }
 
 void MiLightHttpServer::handleGetRadioConfigs(RequestContext& request) {
