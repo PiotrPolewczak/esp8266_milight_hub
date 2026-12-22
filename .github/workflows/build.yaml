@@ -1,30 +1,99 @@
 name: Build
 
-on: [push]
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+  # Used by release.yaml
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
-  build:
+  checks:
+    name: Web UI and API spec
     runs-on: ubuntu-latest
-
     steps:
-      - uses: actions/checkout@v3
-      - uses: actions/cache@v3
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          path: |
-            ~/.cache/pip
-            ~/.platformio/.cache
-            .pio/build
-          key: ${{ runner.os }}-pio
-      - uses: actions/setup-python@v4
-        with:
-          python-version: '3.9'
-      - name: Install PlatformIO Core
-        run: pip install --upgrade platformio
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web2/package-lock.json
 
-      - name: Build PlatformIO Project
-        run: pio run
-
-      - name: Build docs
+      # .build_web.py only warns when the web build fails and falls back to the
+      # headers committed in dist/, so build it here where a failure is fatal.
+      - name: Type check and build web UI
+        working-directory: web2
         run: |
-          npm install -g swagger-cli redoc-cli
-          swagger-cli validate ./docs/openapi.yaml
+          npm ci
+          npx tsc --noEmit
+          npm run build
+
+      - name: Validate API spec
+        run: npx -y swagger-cli validate ./docs/openapi.yaml
+
+  firmware:
+    name: Firmware (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [esp8266]
+        env: [nodemcuv2, d1_mini, esp12, esp07, huzzah, d1_mini_pro]
+        include:
+          - platform: esp32
+            env: esp32
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # .get_version.py needs the tags for `git describe`
+          fetch-depth: 0
+      # checkout replaces an annotated tag with a lightweight one, which
+      # `git describe` ignores
+      - run: git fetch --tags --force origin
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v6
+        with:
+          path: ~/.platformio
+          key: ${{ runner.os }}-pio-${{ matrix.platform }}-${{ hashFiles('platformio.ini') }}
+
+      - name: Install PlatformIO Core
+        # intelhex is needed by the esptool version that builds the ESP32 bootloader
+        run: pip install --upgrade platformio intelhex
+
+      - name: Build firmware
+        run: pio run -e ${{ matrix.env }}
+
+      - name: Collect binaries
+        env:
+          BOARD: ${{ matrix.env }}
+        run: |
+          version=$(git describe --always)
+          build=.pio/build/$BOARD
+          mkdir package
+          cp "$build/firmware.bin" "package/esp8266_milight_hub_${BOARD}-${version}.bin"
+
+          # A blank ESP32 also needs the bootloader and partition table
+          if [ "$BOARD" = esp32 ]; then
+            packages=~/.platformio/packages
+            python "$packages/tool-esptoolpy/esptool.py" --chip esp32 merge_bin \
+              --flash_mode dio --flash_freq 40m --flash_size 4MB \
+              -o "package/esp8266_milight_hub_esp32-${version}-first-install-0x0.bin" \
+              0x1000 "$build/bootloader.bin" \
+              0x8000 "$build/partitions.bin" \
+              0xe000 "$packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin" \
+              0x10000 "$build/firmware.bin"
+          fi
+          ls -l package
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware-${{ matrix.env }}
+          path: package/*.bin
+          if-no-files-found: error

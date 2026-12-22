@@ -5,94 +5,44 @@ on:
     tags:
       - '*'
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v3
-        with:
-          fetch-depth: 0
-      - run: git fetch --tags --force origin
-      - uses: actions/cache@v3
-        with:
-          path: |
-            ~/.cache/pip
-            ~/.platformio/.cache
-            .pio/build
-          key: ${{ runner.os }}-pio
-      - uses: actions/setup-python@v4
-        with:
-          python-version: '3.9'
-
-      - name: Validate docs
-        run: |
-          npm install -g redoc-cli
-          redoc-cli validate ./docs/openapi.yaml
-
-      - name: Install PlatformIO Core
-        run: pip install --upgrade platformio
-
-      - name: Build PlatformIO Project
-        run: pio run
-
-      - name: Prepare release
-        run: |
-          ./.prepare_release
-          ./.prepare_docs
-
-      - name: Upload production artifact
-        uses: actions/upload-artifact@master
-        with:
-          name: dist
-          path: dist
+    uses: ./.github/workflows/build.yaml
 
   release:
     needs: build
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: write
     steps:
-      - name: Download production artifact
-        uses: actions/download-artifact@master
+      - uses: actions/checkout@v7
         with:
-          name: dist
-          path: dist
+          fetch-depth: 0
+      - run: git fetch --tags --force origin
 
-      - name: Create Release
-        uses: actions/github-script@v2
+      - name: Check that the tag is annotated
+        run: |
+          if [ "$(git describe --always)" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The firmware version comes from 'git describe', which needs an annotated tag: git tag -a $GITHUB_REF_NAME"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v8
         with:
-          github-token: ${{secrets.GITHUB_TOKEN}}
-          script: |
-            console.log('environment', process.versions);
-            
-            const fs = require('fs').promises;
-            
-            const { repo: { owner, repo }, sha } = context;
-            console.log({ owner, repo, sha });
+          pattern: firmware-*
+          merge-multiple: true
+          path: package
 
-            const release = await github.repos.createRelease({
-              owner, repo,
-              name: process.env.GITHUB_REF_NAME,
-              body: await fs.readFile('./dist/release-notes.txt', 'utf8'),
-              tag_name: process.env.GITHUB_REF,
-              draft: true,
-              target_commitish: sha
-            });
-
-            console.log('created release', { release });
-        
-            for (let file of await fs.readdir('dist')) {
-              if (file.endsWith('.bin')) {
-                console.log('uploading', file);
-
-                await github.repos.uploadReleaseAsset({
-                  owner, repo,
-                  release_id: release.data.id,
-                  name: file,
-                  data: await fs.readFile(`./dist/${file}`)
-                });            
-              }
-            }
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes.txt
+          gh release create "$GITHUB_REF_NAME" package/*.bin \
+            --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.txt
 
   publish_docs:
     needs: build
@@ -101,19 +51,18 @@ jobs:
     # Deploy to the github-pages environment
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
     permissions:
       contents: write
-
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Download production artifact
-        uses: actions/download-artifact@master
+      - uses: actions/checkout@v7
         with:
-          name: dist
-          path: dist
+          fetch-depth: 0
+      - run: git fetch --tags --force origin
+
+      - name: Prepare docs
+        run: |
+          npm install -g redoc-cli
+          ./.prepare_docs
 
       - name: Release docs
         uses: JamesIves/github-pages-deploy-action@v4

@@ -34,7 +34,7 @@ The pre-build script `.build_web.py` automatically runs `npm install && npm run 
 
 `.get_version.py` derives the firmware version from `git describe`. `platformio.ini` invokes it as `!py` (Windows launcher) in this working copy; upstream uses `!python3`, which CI (Linux) needs, so don't include that change in upstream commits.
 
-CI (`.github/workflows/build.yaml`) runs `pio run` and `swagger-cli validate ./docs/openapi.yaml`.
+CI: `.github/workflows/build.yaml` type-checks and builds the web UI, validates `docs/openapi.yaml`, and builds every environment in parallel, uploading the binaries as `firmware-<env>` artifacts. When adding an environment, add it to the matrix there too. Pushing an annotated tag (`git tag -a`) runs `release.yaml`, which attaches the same binaries to a draft release.
 
 ### Web UI (`web2/`)
 
